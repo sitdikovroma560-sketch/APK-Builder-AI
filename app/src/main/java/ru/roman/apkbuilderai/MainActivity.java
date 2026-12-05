@@ -112,6 +112,27 @@ public class MainActivity extends Activity {
     }
     private String queryName(Uri u){try(Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int i=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(i>=0)return c.getString(i);}}catch(Exception ignored){}return "index.html";}
 
+    private void saveToken(String value)throws Exception{
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        if(!ks.containsAlias(KEY_ALIAS)){
+            KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+            kg.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+            kg.generateKey();
+        }
+        SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key);
+        byte[] encrypted=c.doFinal(value.getBytes("UTF-8"));
+        getSharedPreferences(PREF,0).edit().putString("iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).putString("token",Base64.encodeToString(encrypted,Base64.NO_WRAP)).apply();
+    }
+    private String readToken()throws Exception{
+        android.content.SharedPreferences p=getSharedPreferences(PREF,0);
+        String iv=p.getString("iv",null),data=p.getString("token",null);if(iv==null||data==null)return null;
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));
+        return new String(c.doFinal(Base64.decode(data,Base64.NO_WRAP)),"UTF-8");
+    }
     private void showAccountDialog(){
         String user=getSharedPreferences(PREF,0).getString("github_user",null);
         String repo=getSharedPreferences(PREF,0).getString("github_repo",null);
