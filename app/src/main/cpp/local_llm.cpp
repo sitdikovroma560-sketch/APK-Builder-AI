@@ -4,6 +4,7 @@
 #include <mutex>
 #include <algorithm>
 #include <exception>
+#include <stdexcept>
 #include "llama.h"
 
 struct LocalModel {
@@ -37,7 +38,7 @@ Java_ru_roman_apkbuilderai_LocalLlm_nativeLoad(JNIEnv * env, jclass, jstring mod
         }
         llama_context_params context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::max(512, static_cast<int>(context_size)));
-        context_params.n_batch = 128;
+        context_params.n_batch = 2048;
         context_params.n_ubatch = 128;
         context_params.n_threads = std::max(1, static_cast<int>(threads));
         context_params.n_threads_batch = std::max(1, static_cast<int>(threads));

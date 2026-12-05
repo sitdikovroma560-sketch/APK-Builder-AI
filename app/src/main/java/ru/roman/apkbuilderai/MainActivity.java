@@ -157,13 +157,13 @@ public class MainActivity extends Activity {
                     });
                     publishProgress("Qwen загружена. Создаю приложение офлайн…");
                     return localLlm.generate(buildAiPrompt(name,idea),1100);
-                }catch(Exception e){return "\u0000"+(e.getMessage()==null?e.toString():e.getMessage());}
+                }catch(Exception e){return "AI_ERROR:"+(e.getMessage()==null?e.toString():e.getMessage());}
             }
             protected void onProgressUpdate(String... values){if(values.length>0)setStatus(values[0]);}
             protected void onPostExecute(String result){
                 generateButton.setEnabled(true);
-                if(result==null||result.startsWith("\u0000")){
-                    String error=result==null?"Пустой ответ модели":result.substring(1);
+                if(result==null||result.startsWith("AI_ERROR:")){
+                    String error=result==null?"Пустой ответ модели":result.substring(9);
                     setStatus("Не удалось создать приложение");
                     toast("Ошибка локального ИИ: "+error);
                     return;
