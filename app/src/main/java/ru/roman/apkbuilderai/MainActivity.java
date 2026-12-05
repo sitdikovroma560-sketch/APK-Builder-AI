@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         page.addView(text("ИСТОРИЯ ПРОЕКТОВ",13,0xff75aaff,true));JSONArray a=projects();
         if(a.length()==0)page.addView(text("Пока проектов нет. Нажми «Создать новый проект».",13,0xff9eb1d1,false));
         for(int i=a.length()-1;i>=0;i--){JSONObject p=a.optJSONObject(i);if(p==null)continue;String id=p.optString("id"),name=p.optString("name","Новый проект"),st=p.optString("status","Проект");LinearLayout item=card();item.setBackgroundColor(0xff142746);item.setPadding(dp(12),dp(8),dp(12),dp(8));TextView n=text("📁  "+name,16,Color.WHITE,true);item.addView(n);item.addView(text(st,12,0xff9eb1d1,false));Button open=buttonSecondary("Открыть проект");item.addView(open);open.setOnClickListener(v->openProject(id));LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,-2);ip.topMargin=dp(10);page.addView(item,ip);}
-        setContentView(page);
+        ScrollView homeScroll=new ScrollView(this);homeScroll.setFillViewport(true);homeScroll.addView(page);setContentView(homeScroll);
     }
     private void buildUi(){
         ScrollView scroll=new ScrollView(this);
@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
         if(user!=null){
             new AlertDialog.Builder(this).setTitle("GitHub подключён")
               .setMessage("Аккаунт: "+user+"\nРепозиторий проектов: "+(repo==null?REPO_NAME:repo)+"\n\nПроекты будут храниться в приватном репозитории.")
-              .setPositiveButton("Выйти",(d,w)->{getSharedPreferences(PREF,0).edit().clear().apply();try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY_ALIAS);}catch(Exception ignored){}toast("Вы вышли из GitHub");})
+              .setPositiveButton("Выйти",(d,w)->{getSharedPreferences(PREF,0).edit().clear().apply();try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY_ALIAS);}catch(Exception ignored){}activeProjectId="";htmlContent="";toast("Вы вышли из GitHub");showHome();})
               .setNegativeButton("Закрыть",null).show();
         }else startGitHubLogin();
     }
