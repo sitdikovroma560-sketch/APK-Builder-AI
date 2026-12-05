@@ -197,8 +197,8 @@ public class MainActivity extends Activity {
         String slug=(name==null?"app":name.toLowerCase(Locale.ROOT)).replaceAll("[^a-z0-9]+","").replaceAll("^[0-9]+","");
         if(slug.isEmpty())slug="app";if(slug.length()>16)slug=slug.substring(0,16);
         String suffix=(id==null?UUID.randomUUID().toString():id).replace("-","");
-        if(suffix.length()>8)suffix=suffix.substring(0,8);
-        return "com.roman.apps."+slug+"."+suffix;
+        if(suffix.length()>7)suffix=suffix.substring(0,7);
+        return "com.roman.apps."+slug+".p"+suffix;
     }
     private void editHtmlDialog(){
         EditText code=new EditText(this);code.setText(htmlContent);code.setTextColor(Color.WHITE);code.setGravity(Gravity.TOP|Gravity.START);code.setMinLines(14);code.setTextSize(12);code.setTypeface(Typeface.MONOSPACE);code.setPadding(dp(12),dp(10),dp(12),dp(10));code.setBackgroundColor(0xff142746);
@@ -346,7 +346,7 @@ public class MainActivity extends Activity {
     private void startBuild(){
         if(htmlContent==null||htmlContent.trim().isEmpty()){toast("Сначала создай приложение или импортируй HTML");return;}
         try{if(readToken()==null){startGitHubLogin();return;}}catch(Exception e){startGitHubLogin();return;}
-        saveActiveProject();buildHtml=htmlContent;buildAppName=cleanName(appName.getText().toString());JSONObject active=findProject(activeProjectId);buildPackageId=active==null?makePackageId(buildAppName,activeProjectId):active.optString("packageId",makePackageId(buildAppName,activeProjectId));buildIconBase64=active==null?"":active.optString("icon","");
+        saveActiveProject();buildHtml=htmlContent;buildAppName=cleanName(appName.getText().toString());JSONObject active=findProject(activeProjectId);buildPackageId=makePackageId(buildAppName,activeProjectId);buildIconBase64=active==null?"":active.optString("icon","");
         buildButton.setEnabled(false);progress.setVisibility(View.VISIBLE);progress.setProgress(5);progressText.setText("Подготавливаю Android-проект…");setStatus("Подключаюсь к облачной сборке…");
         new BuildTask().execute();
     }
@@ -391,7 +391,7 @@ public class MainActivity extends Activity {
         add(z,"settings.gradle","pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name='GeneratedApp'\ninclude ':app'\n");
         add(z,"build.gradle","plugins { id 'com.android.application' version '8.7.3' apply false }\n");
         add(z,"gradle.properties","org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n");
-        add(z,"app/build.gradle","plugins { id 'com.android.application' }\nandroid { namespace '"+pkg+"'; compileSdk 35; defaultConfig { applicationId '"+pkg+"'; minSdk 23; targetSdk 28; versionCode 1; versionName '1.0' } }\n");
+        add(z,"app/build.gradle","plugins { id 'com.android.application' }\nandroid {\n    namespace '"+pkg+"'\n    compileSdk 35\n    defaultConfig {\n        applicationId '"+pkg+"'\n        minSdk 23\n        targetSdk 28\n        versionCode 1\n        versionName '1.0'\n    }\n}\n");
         add(z,"app/src/main/AndroidManifest.xml","<manifest xmlns:android='http://schemas.android.com/apk/res/android'><application android:label='"+label+"' android:icon='@mipmap/ic_launcher' android:theme='@android:style/Theme.Material.Light.NoActionBar'><activity android:name='.MainActivity' android:exported='true'><intent-filter><action android:name='android.intent.action.MAIN'/><category android:name='android.intent.category.LAUNCHER'/></intent-filter></activity></application></manifest>\n");
         add(z,"app/src/main/java/"+pkg.replace('.','/')+"/MainActivity.java","package "+pkg+";\nimport android.app.*;import android.os.*;import android.webkit.*;\npublic class MainActivity extends Activity { public void onCreate(Bundle b){super.onCreate(b); WebView w=new WebView(this); w.getSettings().setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true); setContentView(w); w.loadUrl(\"file:///android_asset/index.html\");} }\n");
         if(buildIconBase64!=null&&!buildIconBase64.isEmpty()){byte[] icon=Base64.decode(buildIconBase64,Base64.DEFAULT);z.putNextEntry(new ZipEntry("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"));z.write(icon);z.closeEntry();}else add(z,"app/src/main/res/mipmap-anydpi/ic_launcher.xml","<vector xmlns:android='http://schemas.android.com/apk/res/android' android:width='108dp' android:height='108dp' android:viewportWidth='108' android:viewportHeight='108'><path android:fillColor='#10264A' android:pathData='M0,0h108v108h-108z'/><path android:fillColor='#42C7FF' android:pathData='M20,22h68v64h-68z'/><path android:fillColor='#FFFFFF' android:pathData='M35,43a7,7 0,1 1,14 0a7,7 0,1 1,-14 0 M59,43a7,7 0,1 1,14 0a7,7 0,1 1,-14 0 M35,61h38v17h-38z'/></vector>");add(z,"app/src/main/assets/index.html",buildHtml);add(z,"README.md","# "+label+"\n\nGenerated by APK Builder AI.\n");z.close();return bytes.toByteArray();
