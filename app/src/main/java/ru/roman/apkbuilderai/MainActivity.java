@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private Button buildButton;
     private ProgressBar progress;
     private LinearLayout root;
+    private LocalLlm localLlm;
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density);}
 
     @Override public void onCreate(Bundle state){
@@ -53,6 +54,7 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Color.rgb(8,15,34));
         showHome();
     }
+    @Override protected void onDestroy(){if(localLlm!=null)localLlm.close();super.onDestroy();}
     private JSONArray projects(){ try{return new JSONArray(getSharedPreferences(PREF,0).getString(PROJECTS_KEY,"[]"));}catch(Exception e){return new JSONArray();} }
     private void saveProjects(JSONArray a){getSharedPreferences(PREF,0).edit().putString(PROJECTS_KEY,a.toString()).apply();}
     private JSONObject findProject(String id){JSONArray a=projects();for(int i=0;i<a.length();i++){JSONObject p=a.optJSONObject(i);if(p!=null&&id.equals(p.optString("id")))return p;}return null;}
@@ -90,17 +92,11 @@ public class MainActivity extends Activity {
         Button settings=button("⚙");settings.setMinWidth(dp(48));top.addView(settings);settings.setText("GitHub");settings.setTextSize(12);settings.setOnClickListener(v->showAccountDialog());
         Button back=buttonSecondary("←  Мои проекты");top.addView(back);back.setOnClickListener(v->{saveActiveProject();showHome();});
         root.addView(top);
-        TextView intro=text("Создай приложение и получи готовый APK прямо здесь. Сборка выполняется автоматически в облаке.",14,0xffb7c8e5,false);intro.setPadding(0,dp(10),0,dp(16));root.addView(intro);
-        section("01  СОЗДАНИЕ");
+        TextView intro=text("Опиши идею — встроенная нейросеть создаст HTML/CSS/JS прямо на устройстве. После этого можно собрать APK.",14,0xffb7c8e5,false);intro.setPadding(0,dp(10),0,dp(16));root.addView(intro);
+        section("01  СОЗДАНИЕ С ЛОКАЛЬНЫМ ИИ");
         appName=edit("Название приложения","Моё приложение");root.addView(appName);
         description=edit("Опиши идею приложения","Например: список дел с добавлением задач и отметкой выполненных");description.setMinLines(3);root.addView(description);
-        Button generate=button("✨  Создать черновик");root.addView(generate);generate.setOnClickListener(v->{
-            String d=description.getText().toString().trim();if(d.isEmpty()){toast("Сначала напиши описание");return;}
-            htmlContent=makeHtml(cleanName(appName.getText().toString()),d);
-            preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);
-            saveActiveProject();
-            fileName.setText("Черновик создан по описанию");setStatus("Проверь предпросмотр. Затем можно собрать APK.");
-        });
+        Button generate=button("✨  Создать приложение с ИИ");root.addView(generate);generate.setOnClickListener(v->startAiGeneration(generate));
         section("02  ИКОНКА И РЕДАКТИРОВАНИЕ");
         Button iconPick=buttonSecondary("🖼  Выбрать иконку из галереи");root.addView(iconPick);
         TextView iconInfo=text("Иконка будет добавлена только в APK этого проекта.",12,0xff9eb1d1,false);root.addView(iconInfo);
@@ -118,10 +114,76 @@ public class MainActivity extends Activity {
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgress(0);progress.setVisibility(View.GONE);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(7)));
         progressText=text("",12,0xff9eb1d1,false);root.addView(progressText);
         status=text("Готов к работе",13,0xff72b7ff,true);status.setPadding(0,dp(12),0,dp(4));root.addView(status);
-        TextView foot=text("APK Builder AI • облачная сборка через GitHub Actions",10,0xff63799f,false);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(22),0,0);root.addView(foot);
+        TextView foot=text("APK Builder AI • локальная Qwen-модель + сборка APK через GitHub Actions",10,0xff63799f,false);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(22),0,0);root.addView(foot);
         setContentView(scroll);
         JSONObject saved=findProject(activeProjectId);if(saved!=null){appName.setText(saved.optString("name","Моё приложение"));description.setText(saved.optString("description",""));String savedHtml=saved.optString("html","");if(!savedHtml.isEmpty()){htmlContent=savedHtml;preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);fileName.setText("Сохранённый проект");}}
     }
+
+    private String buildAiPrompt(String name,String idea){
+        return "Название приложения: "+name+"\n\nТребования пользователя:\n"+idea+"\n\n"+
+          "Создай полноценное мобильное веб-приложение. Продумай интерфейс и рабочую логику. "+
+          "Все кнопки и формы должны работать. Для хранения пользовательских данных используй localStorage. "+
+          "Интерфейс на русском языке, адаптивный дизайн для телефона. Не подключай CDN, внешние библиотеки, "+
+          "серверы или сетевые API. Весь CSS и JavaScript размести внутри одного HTML-файла.";
+    }
+    private String extractGeneratedHtml(String raw){
+        if(raw==null)return "";
+        String s=raw.trim();
+        if(s.startsWith("```")){
+            int first=s.indexOf('\n');
+            if(first>=0)s=s.substring(first+1);
+            int end=s.lastIndexOf("```");
+            if(end>=0)s=s.substring(0,end).trim();
+        }
+        String low=s.toLowerCase(Locale.ROOT);
+        int start=low.indexOf("<!doctype");
+        if(start<0)start=low.indexOf("<html");
+        if(start>0)s=s.substring(start).trim();
+        return s;
+    }
+    private void startAiGeneration(Button generateButton){
+        String idea=description.getText().toString().trim();
+        if(idea.isEmpty()){toast("Сначала опиши приложение");return;}
+        String name=cleanName(appName.getText().toString());
+        generateButton.setEnabled(false);
+        setStatus("Подготавливаю локальную нейросеть…");
+        new AsyncTask<Void,String,String>(){
+            protected String doInBackground(Void... ignored){
+                try{
+                    if(localLlm==null)localLlm=new LocalLlm();
+                    localLlm.loadFromAssets(MainActivity.this,(copied,total)->{
+                        int pct=total>0?(int)Math.min(95,copied*100L/total):0;
+                        publishProgress("Устанавливаю модель на устройство… "+pct+"%");
+                    });
+                    publishProgress("Qwen загружена. Создаю приложение офлайн…");
+                    return localLlm.generate(buildAiPrompt(name,idea),1100);
+                }catch(Exception e){return "\u0000"+(e.getMessage()==null?e.toString():e.getMessage());}
+            }
+            protected void onProgressUpdate(String... values){if(values.length>0)setStatus(values[0]);}
+            protected void onPostExecute(String result){
+                generateButton.setEnabled(true);
+                if(result==null||result.startsWith("\u0000")){
+                    String error=result==null?"Пустой ответ модели":result.substring(1);
+                    setStatus("Не удалось создать приложение");
+                    toast("Ошибка локального ИИ: "+error);
+                    return;
+                }
+                String generated=extractGeneratedHtml(result);
+                String lower=generated.toLowerCase(Locale.ROOT);
+                if(!lower.contains("<html")||!lower.contains("</html>")){
+                    setStatus("Модель вернула неполный HTML");
+                    toast("Попробуй уточнить описание приложения и повторить.");
+                    return;
+                }
+                htmlContent=generated;
+                preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);
+                saveActiveProject();
+                fileName.setText("Создано локальной нейросетью Qwen");
+                setStatus("Приложение создано на устройстве. Проверь предпросмотр.");
+            }
+        }.execute();
+    }
+
     private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);t.setPadding(0,dp(5),0,dp(5));return t;}
     private void section(String s){TextView t=text(s,13,0xff75aaff,true);t.setPadding(0,dp(20),0,dp(9));root.addView(t);}
     private LinearLayout card(){LinearLayout c=new LinearLayout(this);c.setOrientation(1);c.setPadding(dp(8),dp(8),dp(8),dp(8));c.setBackgroundColor(Color.WHITE);return c;}
@@ -331,7 +393,7 @@ public class MainActivity extends Activity {
         add(z,"gradle.properties","org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n");
         add(z,"app/build.gradle","plugins { id 'com.android.application' }\nandroid { namespace '"+pkg+"'; compileSdk 35; defaultConfig { applicationId '"+pkg+"'; minSdk 23; targetSdk 28; versionCode 1; versionName '1.0' } }\n");
         add(z,"app/src/main/AndroidManifest.xml","<manifest xmlns:android='http://schemas.android.com/apk/res/android'><application android:label='"+label+"' android:icon='@mipmap/ic_launcher' android:theme='@android:style/Theme.Material.Light.NoActionBar'><activity android:name='.MainActivity' android:exported='true'><intent-filter><action android:name='android.intent.action.MAIN'/><category android:name='android.intent.category.LAUNCHER'/></intent-filter></activity></application></manifest>\n");
-        add(z,"app/src/main/java/"+pkg.replace('.','/')+"/MainActivity.java","package "+pkg+";\nimport android.app.*;import android.os.*;import android.webkit.*;\npublic class MainActivity extends Activity { public void onCreate(Bundle b){super.onCreate(b); WebView w=new WebView(this); w.getSettings().setJavaScriptEnabled(true); setContentView(w); w.loadUrl(new String(new char[]{102,105,108,101,58,47,47,47,97,110,100,114,111,105,100,95,97,115,115,101,116,115,47,105,110,100,101,120,46,104,116,109,108}));} }\n");
+        add(z,"app/src/main/java/"+pkg.replace('.','/')+"/MainActivity.java","package "+pkg+";\nimport android.app.*;import android.os.*;import android.webkit.*;\npublic class MainActivity extends Activity { public void onCreate(Bundle b){super.onCreate(b); WebView w=new WebView(this); w.getSettings().setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true); setContentView(w); w.loadUrl(\\\"file:///android_asset/index.html\\\");} }\n");
         if(buildIconBase64!=null&&!buildIconBase64.isEmpty()){byte[] icon=Base64.decode(buildIconBase64,Base64.DEFAULT);z.putNextEntry(new ZipEntry("app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"));z.write(icon);z.closeEntry();}else add(z,"app/src/main/res/mipmap-anydpi/ic_launcher.xml","<vector xmlns:android='http://schemas.android.com/apk/res/android' android:width='108dp' android:height='108dp' android:viewportWidth='108' android:viewportHeight='108'><path android:fillColor='#10264A' android:pathData='M0,0h108v108h-108z'/><path android:fillColor='#42C7FF' android:pathData='M20,22h68v64h-68z'/><path android:fillColor='#FFFFFF' android:pathData='M35,43a7,7 0,1 1,14 0a7,7 0,1 1,-14 0 M59,43a7,7 0,1 1,14 0a7,7 0,1 1,-14 0 M35,61h38v17h-38z'/></vector>");add(z,"app/src/main/assets/index.html",buildHtml);add(z,"README.md","# "+label+"\n\nGenerated by APK Builder AI.\n");z.close();return bytes.toByteArray();
     }
     private String xml(String s){return s.replace("&","&amp;").replace("\"","&quot;").replace("'","&apos;").replace("<","&lt;").replace(">","&gt;");}
