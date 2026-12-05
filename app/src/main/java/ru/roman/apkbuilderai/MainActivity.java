@@ -124,6 +124,21 @@ public class MainActivity extends Activity {
         byte[] encrypted=c.doFinal(value.getBytes("UTF-8"));
         getSharedPreferences(PREF,0).edit().putString("iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).putString("token",Base64.encodeToString(encrypted,Base64.NO_WRAP)).apply();
     }
+    private void saveRefreshToken(String value)throws Exception{
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key);
+        byte[] encrypted=c.doFinal(value.getBytes("UTF-8"));
+        getSharedPreferences(PREF,0).edit().putString("refresh_iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).putString("refresh_token",Base64.encodeToString(encrypted,Base64.NO_WRAP)).apply();
+    }
+    private String readRefreshToken()throws Exception{
+        android.content.SharedPreferences p=getSharedPreferences(PREF,0);
+        String iv=p.getString("refresh_iv",null),data=p.getString("refresh_token",null);if(iv==null||data==null)return null;
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));
+        return new String(c.doFinal(Base64.decode(data,Base64.NO_WRAP)),"UTF-8");
+    }
     private String readToken()throws Exception{
         android.content.SharedPreferences p=getSharedPreferences(PREF,0);
         String iv=p.getString("iv",null),data=p.getString("token",null);if(iv==null||data==null)return null;
@@ -131,7 +146,18 @@ public class MainActivity extends Activity {
         SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));
-        return new String(c.doFinal(Base64.decode(data,Base64.NO_WRAP)),"UTF-8");
+        String token=new String(c.doFinal(Base64.decode(data,Base64.NO_WRAP)),"UTF-8");
+        long expiry=p.getLong("expires_at",0);
+        if(expiry>0&&System.currentTimeMillis()>expiry-120000){
+            String refresh=readRefreshToken();if(refresh==null)return null;
+            String form="client_id="+URLEncoder.encode(GITHUB_CLIENT_ID,"UTF-8")+"&grant_type=refresh_token&refresh_token="+URLEncoder.encode(refresh,"UTF-8");
+            JSONObject renewed=oauthPost("https://github.com/login/oauth/access_token",form);
+            token=renewed.getString("access_token");saveToken(token);
+            if(renewed.has("refresh_token"))saveRefreshToken(renewed.getString("refresh_token"));
+            long seconds=renewed.optLong("expires_in",0);
+            if(seconds>0)p.edit().putLong("expires_at",System.currentTimeMillis()+seconds*1000L).apply();else p.edit().remove("expires_at").apply();
+        }
+        return token;
     }
     private void showAccountDialog(){
         String user=getSharedPreferences(PREF,0).getString("github_user",null);
@@ -161,7 +187,7 @@ public class MainActivity extends Activity {
               Thread.sleep(interval*1000L);
               JSONObject t=oauthPost("https://github.com/login/oauth/access_token","client_id="+URLEncoder.encode(GITHUB_CLIENT_ID,"UTF-8")+"&device_code="+URLEncoder.encode(device,"UTF-8")+"&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code");
               if(t.has("access_token")){
-                String token=t.getString("access_token");saveToken(token);
+                String token=t.getString("access_token");saveToken(token);if(t.has("refresh_token"))saveRefreshToken(t.getString("refresh_token"));long tokenSeconds=t.optLong("expires_in",0);if(tokenSeconds>0)getSharedPreferences(PREF,0).edit().putLong("expires_at",System.currentTimeMillis()+tokenSeconds*1000L).apply();
                 JSONObject me=api("GET","/user",token,null);String login=me.getString("login");
                 JSONObject body=new JSONObject();body.put("name",REPO_NAME);body.put("private",true);body.put("auto_init",true);
                 try{api("POST","/user/repos",token,body);}catch(Exception already){api("GET","/repos/"+login+"/"+REPO_NAME,token,null);}
