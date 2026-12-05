@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
     private static final int PICK_HTML=1001;
     private static final String REPO_NAME="apk-builder-projects";
     // Replace with the public Client ID from your GitHub OAuth App before releasing the APK.
-    private static final String GITHUB_CLIENT_ID="YOUR_GITHUB_OAUTH_CLIENT_ID";
+    private static final String GITHUB_CLIENT_ID="Ov23liDkrKQSzswjoRE5";
     private static final String PREF="builder_secure";
     private static final String KEY_ALIAS="apk_builder_token_key";
     private String htmlContent="";
