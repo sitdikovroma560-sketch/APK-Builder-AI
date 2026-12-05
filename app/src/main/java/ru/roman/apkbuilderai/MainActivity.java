@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
     private Button button(String s){Button b=new Button(this);b.setText(s);b.setTextSize(15);b.setAllCaps(false);b.setTextColor(Color.WHITE);b.setBackgroundTintList(ColorStateList.valueOf(0xff1769e8));return b;}
     private Button buttonSecondary(String s){Button b=button(s);b.setBackgroundTintList(ColorStateList.valueOf(0xff243b61));return b;}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    private void setStatus(String s){status.setText(s);}
+    private void setStatus(String s){if(status!=null)status.setText(s);}
     private String cleanName(String s){s=s==null?"":s.trim();return s.isEmpty()?"Моё приложение":s.replace("<","").replace(">","");}
     private String esc(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");}
     private String defaultPreview(){return "<html><body style='font-family:sans-serif;padding:24px;color:#667'><h2>Предпросмотр</h2><p>Создай приложение по описанию или импортируй HTML.</p></body></html>";}
