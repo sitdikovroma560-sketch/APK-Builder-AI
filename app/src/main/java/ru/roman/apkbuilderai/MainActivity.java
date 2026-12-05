@@ -28,7 +28,9 @@ import android.util.Base64;
 
 public class MainActivity extends Activity {
     private static final int PICK_HTML=1001;
-    private static final String REPO="sitdikovroma560-sketch/APK-Builder-AI";
+    private static final String REPO_NAME="apk-builder-projects";
+    // Replace with the public Client ID from your GitHub OAuth App before releasing the APK.
+    private static final String GITHUB_CLIENT_ID="YOUR_GITHUB_OAUTH_CLIENT_ID";
     private static final String PREF="builder_secure";
     private static final String KEY_ALIAS="apk_builder_token_key";
     private String htmlContent="";
@@ -54,7 +56,7 @@ public class MainActivity extends Activity {
         TextView logo=text("🔨",30,Color.WHITE,true);top.addView(logo);
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(1);brand.setPadding(dp(10),0,0,0);
         brand.addView(text("APK Builder AI",23,Color.WHITE,true));brand.addView(text("СОЗДАНИЕ ANDROID-ПРИЛОЖЕНИЙ",10,0xff8da9d6,true));top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        Button settings=button("⚙");settings.setMinWidth(dp(48));top.addView(settings);settings.setOnClickListener(v->showTokenDialog());
+        Button settings=button("⚙");settings.setMinWidth(dp(48));top.addView(settings);settings.setText("GitHub");settings.setTextSize(12);settings.setOnClickListener(v->showAccountDialog());
         root.addView(top);
         TextView intro=text("Создай приложение и получи готовый APK прямо здесь. Сборка выполняется автоматически в облаке.",14,0xffb7c8e5,false);intro.setPadding(0,dp(10),0,dp(16));root.addView(intro);
         section("01  СОЗДАНИЕ");
@@ -110,26 +112,72 @@ public class MainActivity extends Activity {
     }
     private String queryName(Uri u){try(Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int i=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(i>=0)return c.getString(i);}}catch(Exception ignored){}return "index.html";}
 
-    private void showTokenDialog(){
-        EditText token=new EditText(this);token.setSingleLine(true);token.setHint("github_pat_…");token.setInputType(129);
-        new AlertDialog.Builder(this).setTitle("Подключение GitHub").setMessage("Один раз добавь Fine-grained Personal Access Token для репозитория APK-Builder-AI. Нужны права Contents: Read and write и Actions: Read. Токен хранится зашифрованным на этом устройстве. Не отправляй его никому.").setView(token)
-        .setPositiveButton("Сохранить", (d,w)->{String value=token.getText().toString().trim();if(value.isEmpty()){toast("Токен не введён");return;}try{saveToken(value);toast("Подключение сохранено");}catch(Exception e){toast("Не удалось сохранить токен");}})
-        .setNeutralButton("Удалить токен",(d,w)->{getSharedPreferences(PREF,0).edit().clear().apply();toast("Токен удалён");})
-        .setNegativeButton("Отмена",null).show();
+    private void showAccountDialog(){
+        String user=getSharedPreferences(PREF,0).getString("github_user",null);
+        String repo=getSharedPreferences(PREF,0).getString("github_repo",null);
+        if(user!=null){
+            new AlertDialog.Builder(this).setTitle("GitHub подключён")
+              .setMessage("Аккаунт: "+user+"\nРепозиторий проектов: "+(repo==null?REPO_NAME:repo)+"\n\nПроекты будут храниться в приватном репозитории.")
+              .setPositiveButton("Выйти",(d,w)->{getSharedPreferences(PREF,0).edit().clear().apply();try{KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY_ALIAS);}catch(Exception ignored){}toast("Вы вышли из GitHub");})
+              .setNegativeButton("Закрыть",null).show();
+        }else startGitHubLogin();
     }
-    private void saveToken(String value)throws Exception{
-        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-        if(!ks.containsAlias(KEY_ALIAS)){KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");kg.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());kg.generateKey();}
-        SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key);byte[] encrypted=c.doFinal(value.getBytes("UTF-8"));
-        getSharedPreferences(PREF,0).edit().putString("iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).putString("token",Base64.encodeToString(encrypted,Base64.NO_WRAP)).apply();
+    private void startGitHubLogin(){
+        if(GITHUB_CLIENT_ID.startsWith("YOUR_")){new AlertDialog.Builder(this).setTitle("Нужна настройка GitHub OAuth")
+          .setMessage("Сначала нужно зарегистрировать OAuth App в GitHub и добавить его Client ID в APK Builder AI. Client ID — открытый идентификатор приложения; пароль и секретный ключ GitHub вводить сюда не нужно.")
+          .setPositiveButton("Понятно",null).show();return;}
+        new AsyncTask<Void,String,String>(){
+          protected void onPreExecute(){setStatus("Подключаю вход GitHub…");}
+          protected String doInBackground(Void...v){try{
+            JSONObject d=oauthPost("https://github.com/login/device/code","client_id="+URLEncoder.encode(GITHUB_CLIENT_ID,"UTF-8")+"&scope="+URLEncoder.encode("repo workflow","UTF-8"));
+            String device=d.getString("device_code"),code=d.getString("user_code"),url=d.optString("verification_uri","https://github.com/login/device");
+            runOnUiThread(()->new AlertDialog.Builder(MainActivity.this).setTitle("Вход через GitHub")
+              .setMessage("Код подтверждения:\n\n"+code+"\n\nОткроется официальный сайт GitHub. Введи этот код там и подтверди доступ APK Builder AI.")
+              .setPositiveButton("Открыть GitHub",(a,b)->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast(url);}})
+              .setNegativeButton("Позже",null).show());
+            int interval=d.optInt("interval",5);long expires=System.currentTimeMillis()+d.optInt("expires_in",900)*1000L;
+            while(System.currentTimeMillis()<expires){
+              Thread.sleep(interval*1000L);
+              JSONObject t=oauthPost("https://github.com/login/oauth/access_token","client_id="+URLEncoder.encode(GITHUB_CLIENT_ID,"UTF-8")+"&device_code="+URLEncoder.encode(device,"UTF-8")+"&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code");
+              if(t.has("access_token")){
+                String token=t.getString("access_token");saveToken(token);
+                JSONObject me=api("GET","/user",token,null);String login=me.getString("login");
+                JSONObject body=new JSONObject();body.put("name",REPO_NAME);body.put("private",true);body.put("auto_init",true);
+                try{api("POST","/user/repos",token,body);}catch(Exception already){api("GET","/repos/"+login+"/"+REPO_NAME,token,null);}
+                getSharedPreferences(PREF,0).edit().putString("github_user",login).putString("github_repo",login+"/"+REPO_NAME).apply();
+                ensureWorkflow(token,login+"/"+REPO_NAME);
+                return "OK:"+login;
+              }
+              String error=t.optString("error");
+              if("authorization_pending".equals(error))continue;
+              if("slow_down".equals(error)){interval+=5;continue;}
+              if("expired_token".equals(error))return "Срок действия кода истёк. Попробуй войти снова.";
+              if("access_denied".equals(error))return "Вход отменён в GitHub.";
+              return "Ошибка OAuth: "+error;
+            }
+            return "Срок действия кода истёк. Попробуй войти снова.";
+          }catch(Exception e){return "Не удалось войти: "+e.getMessage();}}
+          protected void onPostExecute(String result){if(result.startsWith("OK:")){setStatus("GitHub подключён: "+result.substring(3));toast("GitHub подключён. Приватный репозиторий готов.");}else{setStatus(result);toast(result);}}
+        }.execute();
     }
-    private String readToken()throws Exception{
-        android.content.SharedPreferences p=getSharedPreferences(PREF,0);String iv=p.getString("iv",null),data=p.getString("token",null);if(iv==null||data==null)return null;
-        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);SecretKey key=((KeyStore.SecretKeyEntry)ks.getEntry(KEY_ALIAS,null)).getSecretKey();Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,Base64.decode(iv,Base64.NO_WRAP)));return new String(c.doFinal(Base64.decode(data,Base64.NO_WRAP)),"UTF-8");
+    private JSONObject oauthPost(String endpoint,String form)throws Exception{
+        HttpURLConnection c=(HttpURLConnection)new URL(endpoint).openConnection();c.setRequestMethod("POST");c.setConnectTimeout(20000);c.setReadTimeout(30000);c.setDoOutput(true);
+        c.setRequestProperty("Accept","application/json");c.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=utf-8");
+        try(OutputStream o=c.getOutputStream()){o.write(form.getBytes("UTF-8"));}
+        int code=c.getResponseCode();String response=readAll(code>=200&&code<300?c.getInputStream():c.getErrorStream());c.disconnect();
+        if(code<200||code>=300)throw new IOException("OAuth HTTP "+code+": "+response);return new JSONObject(response);
     }
+    private void ensureWorkflow(String token,String repo)throws Exception{
+        String workflow="name: Build generated Android APK\\non:\\n  push:\\n    branches: [ main, master ]\\n    paths:\\n      - 'build-input/project.zip'\\n      - '.github/workflows/build-apk.yml'\\n  workflow_dispatch:\\npermissions:\\n  contents: read\\n  actions: read\\njobs:\\n  build:\\n    runs-on: ubuntu-latest\\n    steps:\\n      - uses: actions/checkout@v4\\n      - uses: actions/setup-java@v4\\n        with:\\n          distribution: temurin\\n          java-version: '17'\\n      - uses: android-actions/setup-android@v3\\n        with:\\n          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'\\n      - uses: gradle/actions/setup-gradle@v4\\n        with:\\n          gradle-version: '8.9'\\n      - name: Extract project\\n        run: |\\n          mkdir -p user-project\\n          unzip -q build-input/project.zip -d user-project\\n          test -f user-project/settings.gradle\\n      - name: Build APK\\n        working-directory: user-project\\n        run: gradle assembleDebug\\n      - uses: actions/upload-artifact@v4\\n        with:\\n          name: generated-android-apk\\n          path: user-project/app/build/outputs/apk/debug/*.apk\\n          if-no-files-found: error\\n";
+        String path="/repos/"+repo+"/contents/.github/workflows/build-apk.yml";JSONObject old=null;
+        try{old=api("GET",path,token,null);}catch(Exception ignored){}
+        JSONObject body=new JSONObject();body.put("message","APK Builder AI: configure private cloud build");body.put("content",Base64.encodeToString(workflow.getBytes("UTF-8"),Base64.NO_WRAP));body.put("branch","main");if(old!=null)body.put("sha",old.getString("sha"));
+        api("PUT",path,token,body);
+    }
+    private void reportProgress(String message,int percent){runOnUiThread(()->{progressText.setText(message);progress.setProgress(percent);});}
     private void startBuild(){
         if(htmlContent==null||htmlContent.trim().isEmpty()){toast("Сначала создай приложение или импортируй HTML");return;}
-        try{if(readToken()==null){showTokenDialog();return;}}catch(Exception e){showTokenDialog();return;}
+        try{if(readToken()==null){startGitHubLogin();return;}}catch(Exception e){startGitHubLogin();return;}
         buildHtml=htmlContent;buildAppName=cleanName(appName.getText().toString());
         buildButton.setEnabled(false);progress.setVisibility(View.VISIBLE);progress.setProgress(5);progressText.setText("Подготавливаю Android-проект…");setStatus("Подключаюсь к облачной сборке…");
         new BuildTask().execute();
@@ -147,26 +195,26 @@ public class MainActivity extends Activity {
     }
     private String readAll(InputStream in)throws Exception{if(in==null)return "";try(BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8"))){StringBuilder b=new StringBuilder();String line;while((line=r.readLine())!=null)b.append(line);return b.toString();}}
     private BuildResult buildCloud()throws Exception{
-        String token=readToken();String projectZip=makeProjectZip();
-        publishProgress("Отправляю проект в GitHub…","12");
-        String path="/repos/"+REPO+"/contents/build-input/project.zip";
+        String token=readToken();String repo=getSharedPreferences(PREF,0).getString("github_repo",null);if(repo==null)throw new IOException("Сначала подключи GitHub.");byte[] projectZip=makeProjectZip();
+        reportProgress("Отправляю проект в GitHub…",12);
+        String path="/repos/"+repo+"/contents/build-input/project.zip";
         JSONObject old=null;try{old=api("GET",path,token,null);}catch(Exception ignored){}
         JSONObject put=new JSONObject();put.put("message","APK Builder AI: upload project for cloud build");put.put("content",Base64.encodeToString(projectZip,Base64.NO_WRAP));put.put("branch","main");if(old!=null&&old.has("sha"))put.put("sha",old.getString("sha"));
         JSONObject saved=api("PUT",path,token,put);String commit=saved.getJSONObject("commit").getString("sha");
-        publishProgress("Проект отправлен. Запускаю сборку…","22");
+        reportProgress("Проект отправлен. Запускаю сборку…",22);
         long start=System.currentTimeMillis();JSONObject run=null;
         while(System.currentTimeMillis()-start<180000){
-            JSONObject runs=api("GET","/repos/"+REPO+"/actions/runs?branch=main&event=push&per_page=10",token,null);JSONArray arr=runs.getJSONArray("workflow_runs");
+            JSONObject runs=api("GET","/repos/"+repo+"/actions/runs?branch=main&event=push&per_page=10",token,null);JSONArray arr=runs.getJSONArray("workflow_runs");
             for(int i=0;i<arr.length();i++){JSONObject candidate=arr.getJSONObject(i);if(commit.equals(candidate.optString("head_sha"))){run=candidate;break;}}
             if(run!=null&&"completed".equals(run.optString("status")))break;
-            Thread.sleep(3000);publishProgress("Облачная сборка выполняется…","45");
+            Thread.sleep(3000);reportProgress("Облачная сборка выполняется…",45);
         }
         if(run==null)throw new IOException("Не удалось найти запуск сборки за 3 минуты.");if(!"completed".equals(run.optString("status")))throw new IOException("Сборка ещё выполняется. Попробуй проверить позже.");if(!"success".equals(run.optString("conclusion")))throw new IOException("GitHub Actions завершил сборку с ошибкой. Проверь проект и повтори.");
-        publishProgress("Сборка готова. Получаю APK…","75");
-        JSONObject arts=api("GET","/repos/"+REPO+"/actions/runs/"+run.getLong("id")+"/artifacts",token,null);JSONArray artifacts=arts.getJSONArray("artifacts");String download=null;
+        reportProgress("Сборка готова. Получаю APK…",75);
+        JSONObject arts=api("GET","/repos/"+repo+"/actions/runs/"+run.getLong("id")+"/artifacts",token,null);JSONArray artifacts=arts.getJSONArray("artifacts");String download=null;
         for(int i=0;i<artifacts.length();i++){JSONObject a=artifacts.getJSONObject(i);if("generated-android-apk".equals(a.optString("name"))&&!a.optBoolean("expired")){download=a.getString("archive_download_url");break;}}
         if(download==null)throw new IOException("Артефакт APK не найден в результате сборки.");
-        publishProgress("Скачиваю APK на устройство…","88");
+        reportProgress("Скачиваю APK на устройство…",88);
         byte[] zip=downloadArtifact(download,token);String savedPath=extractAndSaveApk(zip);
         return new BuildResult(savedPath,null);
     }
