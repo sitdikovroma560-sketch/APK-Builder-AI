@@ -41,7 +41,7 @@ public class BuildKeepAliveService extends Service {
             .build();
 
         startForeground(NOTIFICATION_ID, notification);
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void createChannel() {
