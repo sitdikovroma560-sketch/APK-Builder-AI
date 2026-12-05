@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     private static final String PREF="builder_secure";
     private static final String KEY_ALIAS="apk_builder_token_key";
     private String htmlContent="";
+    private String activeProjectId="";
+    private static final String PROJECTS_KEY="projects_json";
     private String buildHtml="", buildAppName="";
     private EditText description, appName;
     private TextView status,fileName,progressText;
@@ -47,7 +49,27 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.rgb(8,15,34));
         getWindow().setNavigationBarColor(Color.rgb(8,15,34));
-        buildUi();
+        showHome();
+    }
+    private JSONArray projects(){ try{return new JSONArray(getSharedPreferences(PREF,0).getString(PROJECTS_KEY,"[]"));}catch(Exception e){return new JSONArray();} }
+    private void saveProjects(JSONArray a){getSharedPreferences(PREF,0).edit().putString(PROJECTS_KEY,a.toString()).apply();}
+    private JSONObject findProject(String id){JSONArray a=projects();for(int i=0;i<a.length();i++){JSONObject p=a.optJSONObject(i);if(p!=null&&id.equals(p.optString("id")))return p;}return null;}
+    private void saveActiveProject(){if(activeProjectId==null||activeProjectId.isEmpty())return;JSONArray a=projects();for(int i=0;i<a.length();i++){JSONObject p=a.optJSONObject(i);if(p!=null&&activeProjectId.equals(p.optString("id"))){try{p.put("name",cleanName(appName==null? p.optString("name"):appName.getText().toString()));p.put("description",description==null?p.optString("description"):description.getText().toString());p.put("html",htmlContent);p.put("updated",System.currentTimeMillis());p.put("status",htmlContent.isEmpty()?"Черновик проекта":"Черновик приложения");}catch(Exception ignored){}break;}}saveProjects(a);}
+    private void createProjectDialog(){EditText e=edit("Название проекта","Мой новый проект");new AlertDialog.Builder(this).setTitle("Новый проект").setMessage("Проект появится в истории сразу после создания.").setView(e).setPositiveButton("Создать",(d,w)->{String id=UUID.randomUUID().toString();JSONObject p=new JSONObject();try{p.put("id",id);p.put("name",cleanName(e.getText().toString()));p.put("description","");p.put("html","");p.put("status","Новый проект");p.put("updated",System.currentTimeMillis());JSONArray a=projects();a.put(p);saveProjects(a);}catch(Exception ignored){}activeProjectId=id;htmlContent="";showEditor();}).setNegativeButton("Отмена",null).show();}
+    private void openProject(String id){activeProjectId=id;JSONObject p=findProject(id);if(p!=null)htmlContent=p.optString("html","");showEditor();}
+    private void showHome(){
+        LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(20),dp(26),dp(20),dp(24));page.setBackgroundColor(Color.rgb(8,15,34));
+        TextView logo=text("🔨  APK Builder AI",25,Color.WHITE,true);page.addView(logo);
+        page.addView(text("Твои проекты — в одном месте",14,0xffa9bddf,false));
+        String user=getSharedPreferences(PREF,0).getString("github_user",null);
+        LinearLayout account=card();account.setBackgroundColor(0xff142746);account.setPadding(dp(14),dp(12),dp(14),dp(12));
+        account.addView(text(user==null?"GitHub не подключён":"GitHub подключён: "+user,15,Color.WHITE,true));
+        Button login=button(user==null?"Войти через GitHub":"Аккаунт GitHub");account.addView(login);login.setOnClickListener(v->showAccountDialog());page.addView(account);
+        Button create=button("＋  Создать новый проект");LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(54));cp.topMargin=dp(22);page.addView(create,cp);create.setOnClickListener(v->{if(getSharedPreferences(PREF,0).getString("github_user",null)==null){new AlertDialog.Builder(this).setTitle("Сначала подключи GitHub").setMessage("Войди через GitHub, чтобы сохранять проекты и собирать APK.").setPositiveButton("Войти",(d,w)->startGitHubLogin()).setNegativeButton("Отмена",null).show();}else createProjectDialog();});
+        page.addView(text("ИСТОРИЯ ПРОЕКТОВ",13,0xff75aaff,true));JSONArray a=projects();
+        if(a.length()==0)page.addView(text("Пока проектов нет. Нажми «Создать новый проект».",13,0xff9eb1d1,false));
+        for(int i=a.length()-1;i>=0;i--){JSONObject p=a.optJSONObject(i);if(p==null)continue;String id=p.optString("id"),name=p.optString("name","Новый проект"),st=p.optString("status","Проект");LinearLayout item=card();item.setBackgroundColor(0xff142746);item.setPadding(dp(12),dp(8),dp(12),dp(8));TextView n=text("📁  "+name,16,Color.WHITE,true);item.addView(n);item.addView(text(st,12,0xff9eb1d1,false));Button open=buttonSecondary("Открыть проект");item.addView(open);open.setOnClickListener(v->openProject(id));LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,-2);ip.topMargin=dp(10);page.addView(item,ip);}
+        setContentView(page);
     }
     private void buildUi(){
         ScrollView scroll=new ScrollView(this);
@@ -57,6 +79,7 @@ public class MainActivity extends Activity {
         LinearLayout brand=new LinearLayout(this);brand.setOrientation(1);brand.setPadding(dp(10),0,0,0);
         brand.addView(text("APK Builder AI",23,Color.WHITE,true));brand.addView(text("СОЗДАНИЕ ANDROID-ПРИЛОЖЕНИЙ",10,0xff8da9d6,true));top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         Button settings=button("⚙");settings.setMinWidth(dp(48));top.addView(settings);settings.setText("GitHub");settings.setTextSize(12);settings.setOnClickListener(v->showAccountDialog());
+        Button back=buttonSecondary("←  Мои проекты");top.addView(back);back.setOnClickListener(v->{saveActiveProject();showHome();});
         root.addView(top);
         TextView intro=text("Создай приложение и получи готовый APK прямо здесь. Сборка выполняется автоматически в облаке.",14,0xffb7c8e5,false);intro.setPadding(0,dp(10),0,dp(16));root.addView(intro);
         section("01  СОЗДАНИЕ");
@@ -66,6 +89,7 @@ public class MainActivity extends Activity {
             String d=description.getText().toString().trim();if(d.isEmpty()){toast("Сначала напиши описание");return;}
             htmlContent=makeHtml(cleanName(appName.getText().toString()),d);
             preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);
+            saveActiveProject();
             fileName.setText("Черновик создан по описанию");setStatus("Проверь предпросмотр. Затем можно собрать APK.");
         });
         section("02  ИМПОРТ HTML");
@@ -81,6 +105,7 @@ public class MainActivity extends Activity {
         status=text("Готов к работе",13,0xff72b7ff,true);status.setPadding(0,dp(12),0,dp(4));root.addView(status);
         TextView foot=text("APK Builder AI • облачная сборка через GitHub Actions",10,0xff63799f,false);foot.setGravity(Gravity.CENTER);foot.setPadding(0,dp(22),0,0);root.addView(foot);
         setContentView(scroll);
+        JSONObject saved=findProject(activeProjectId);if(saved!=null){appName.setText(saved.optString("name","Моё приложение"));description.setText(saved.optString("description",""));String savedHtml=saved.optString("html","");if(!savedHtml.isEmpty()){htmlContent=savedHtml;preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);fileName.setText("Сохранённый проект");}}
     }
     private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);t.setPadding(0,dp(5),0,dp(5));return t;}
     private void section(String s){TextView t=text(s,13,0xff75aaff,true);t.setPadding(0,dp(20),0,dp(9));root.addView(t);}
@@ -108,7 +133,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);if(resultCode!=RESULT_OK||data==null||data.getData()==null)return;
-        Uri uri=data.getData();if(requestCode==PICK_HTML){try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int x;while((x=in.read(b))>0)out.write(b,0,x);htmlContent=out.toString("UTF-8");fileName.setText("Импортировано: "+queryName(uri));preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);setStatus("HTML загружен. Можно собирать APK.");}catch(Exception e){toast("Ошибка чтения: "+e.getMessage());}}
+        Uri uri=data.getData();if(requestCode==PICK_HTML){try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int x;while((x=in.read(b))>0)out.write(b,0,x);htmlContent=out.toString("UTF-8");fileName.setText("Импортировано: "+queryName(uri));preview.loadDataWithBaseURL(null,htmlContent,"text/html","UTF-8",null);saveActiveProject();setStatus("HTML загружен. Можно собирать APK.");}catch(Exception e){toast("Ошибка чтения: "+e.getMessage());}}
     }
     private String queryName(Uri u){try(Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int i=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(i>=0)return c.getString(i);}}catch(Exception ignored){}return "index.html";}
 
@@ -204,7 +229,7 @@ public class MainActivity extends Activity {
             }
             return "Срок действия кода истёк. Попробуй войти снова.";
           }catch(Exception e){return "Не удалось войти: "+e.getMessage();}}
-          protected void onPostExecute(String result){if(result.startsWith("OK:")){setStatus("GitHub подключён: "+result.substring(3));toast("GitHub подключён. Приватный репозиторий готов.");}else{setStatus(result);toast(result);}}
+          protected void onPostExecute(String result){if(result.startsWith("OK:")){setStatus("GitHub подключён: "+result.substring(3));toast("GitHub подключён. Приватный репозиторий готов.");showHome();}else{setStatus(result);toast(result);}}
         }.execute();
     }
     private JSONObject oauthPost(String endpoint,String form)throws Exception{
@@ -232,7 +257,7 @@ public class MainActivity extends Activity {
     private class BuildTask extends AsyncTask<Void,String,BuildResult>{
         protected BuildResult doInBackground(Void...v){try{return buildCloud();}catch(Exception e){return new BuildResult(null,e.getMessage());}}
         protected void onProgressUpdate(String...s){progressText.setText(s[0]);if(s.length>1)progress.setProgress(Integer.parseInt(s[1]));}
-        protected void onPostExecute(BuildResult r){buildButton.setEnabled(true);if(r.error!=null){setStatus("Ошибка сборки");progressText.setText(r.error);toast("Сборка не завершилась. Подробности ниже.");}else{progress.setProgress(100);progressText.setText("APK сохранён: "+r.path);setStatus("Готово! APK находится в папке «Загрузки».");toast("APK успешно собран и сохранён в Загрузки");}}
+        protected void onPostExecute(BuildResult r){buildButton.setEnabled(true);if(r.error!=null){setStatus("Ошибка сборки");progressText.setText(r.error);toast("Сборка не завершилась. Подробности ниже.");}else{progress.setProgress(100);progressText.setText("APK сохранён: "+r.path);setStatus("Готово! APK находится в папке «Загрузки».");try{JSONObject p=findProject(activeProjectId);if(p!=null){p.put("status","APK собран");p.put("html",buildHtml);p.put("name",buildAppName);JSONArray a=projects();for(int i=0;i<a.length();i++)if(activeProjectId.equals(a.optJSONObject(i).optString("id"))){a.put(i,p);break;}saveProjects(a);}}catch(Exception ignored){}toast("APK успешно собран и сохранён в Загрузки");}}
     }
     private static class BuildResult{String path,error;BuildResult(String p,String e){path=p;error=e;}}
     private JSONObject api(String method,String endpoint,String token,JSONObject body)throws Exception{
