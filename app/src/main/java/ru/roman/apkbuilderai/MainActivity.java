@@ -348,12 +348,15 @@ public class MainActivity extends Activity {
         try{if(readToken()==null){startGitHubLogin();return;}}catch(Exception e){startGitHubLogin();return;}
         saveActiveProject();buildHtml=htmlContent;buildAppName=cleanName(appName.getText().toString());JSONObject active=findProject(activeProjectId);buildPackageId=makePackageId(buildAppName,activeProjectId);buildIconBase64=active==null?"":active.optString("icon","");
         buildButton.setEnabled(false);progress.setVisibility(View.VISIBLE);progress.setProgress(5);progressText.setText("Подготавливаю Android-проект…");setStatus("Подключаюсь к облачной сборке…");
+        Intent keepAlive = new Intent(this, BuildKeepAliveService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(keepAlive);
+        else startService(keepAlive);
         new BuildTask().execute();
     }
     private class BuildTask extends AsyncTask<Void,String,BuildResult>{
         protected BuildResult doInBackground(Void...v){try{return buildCloud();}catch(Exception e){return new BuildResult(null,e.getMessage());}}
         protected void onProgressUpdate(String...s){progressText.setText(s[0]);if(s.length>1)progress.setProgress(Integer.parseInt(s[1]));}
-        protected void onPostExecute(BuildResult r){buildButton.setEnabled(true);if(r.error!=null){setStatus("Ошибка сборки");progressText.setText(r.error);toast("Сборка не завершилась. Подробности ниже.");}else{progress.setProgress(100);progressText.setText("APK сохранён: "+r.path);setStatus("Готово! APK находится в папке «Загрузки».");try{JSONObject p=findProject(activeProjectId);if(p!=null){p.put("status","APK собран");p.put("html",buildHtml);p.put("name",buildAppName);p.put("packageId",buildPackageId);JSONArray a=projects();for(int i=0;i<a.length();i++)if(activeProjectId.equals(a.optJSONObject(i).optString("id"))){a.put(i,p);break;}saveProjects(a);}}catch(Exception ignored){}toast("APK успешно собран и сохранён в Загрузки");}}
+        protected void onPostExecute(BuildResult r){stopService(new Intent(MainActivity.this,BuildKeepAliveService.class));buildButton.setEnabled(true);if(r.error!=null){setStatus("Ошибка сборки");progressText.setText(r.error);toast("Сборка не завершилась. Подробности ниже.");}else{progress.setProgress(100);progressText.setText("APK сохранён: "+r.path);setStatus("Готово! APK находится в папке «Загрузки».");try{JSONObject p=findProject(activeProjectId);if(p!=null){p.put("status","APK собран");p.put("html",buildHtml);p.put("name",buildAppName);p.put("packageId",buildPackageId);JSONArray a=projects();for(int i=0;i<a.length();i++)if(activeProjectId.equals(a.optJSONObject(i).optString("id"))){a.put(i,p);break;}saveProjects(a);}}catch(Exception ignored){}toast("APK успешно собран и сохранён в Загрузки");}}
     }
     private static class BuildResult{String path,error;BuildResult(String p,String e){path=p;error=e;}}
     private JSONObject api(String method,String endpoint,String token,JSONObject body)throws Exception{
